@@ -142,4 +142,41 @@ describe('Basic Streaming Helper', () => {
     const { value } = await res.body.getReader().read()
     expect(new TextDecoder().decode(value)).toBe('caught: error')
   })
+
+  it.each([
+    [
+      'sync',
+      () => {
+        throw new Error('onError error')
+      },
+    ],
+    [
+      'async',
+      async () => {
+        throw new Error('onError error')
+      },
+    ],
+  ])('Does not leave an unhandled rejection when %s onError fails', async (_kind, onError) => {
+    const unhandled = vi.fn()
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    process.on('unhandledRejection', unhandled)
+    try {
+      const res = stream(
+        c,
+        async () => {
+          throw new Error('stream error')
+        },
+        onError
+      )
+      expect(res.status).toBe(200)
+      await expect(res.text()).resolves.toBe('')
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(unhandled).not.toHaveBeenCalled()
+      expect(errorSpy).toHaveBeenCalledTimes(1)
+      expect(errorSpy).toHaveBeenCalledWith(expect.objectContaining({ message: 'onError error' }))
+    } finally {
+      process.off('unhandledRejection', unhandled)
+      errorSpy.mockRestore()
+    }
+  })
 })
